@@ -29,7 +29,7 @@ from utils.runner import (
 )
 from utils.waf import detect_waf, render_waf_result
 
-VERSION = "2.0.0"
+VERSION = "2.0"
 
 BANNER_ART = r"""
 ██╗   ██╗ ██████╗ ██████╗ ████████╗███████╗██╗  ██╗ █████╗ ██╗ ██████╗ 
@@ -38,7 +38,7 @@ BANNER_ART = r"""
 ╚██╗ ██╔╝██║   ██║██╔══██╗   ██║   ██╔══╝   ██╔██╗ ██╔══██║██║██║   ██║
  ╚████╔╝ ╚██████╔╝██║  ██║   ██║   ███████╗██╔╝ ██╗██║  ██║██║╚██████╔╝
   ╚═══╝   ╚═════╝ ╚═╝  ╚═╝   ╚═╝   ╚══════╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝ ╚═════╝ 
-                      [ PRO PENTEST & BUG BOUNTY CLI ]
+                      [ PRO PENTEST & BUG BOUNTY CLI — v2.0 ]
 """
 
 
@@ -83,6 +83,7 @@ def render_banner() -> None:
     console.print(
         Panel(
             Align.center(banner_text),
+            title="[bold bright_cyan]VortexAIO Pro v2.0[/bold bright_cyan]",
             subtitle=meta,
             border_style="bright_magenta",
             box=box.DOUBLE_EDGE,
@@ -192,7 +193,7 @@ def render_main_menu() -> None:
         ("3", "Online Brute-Force", "hydra interaktif (SSH, FTP, HTTP-POST-FORM Web Login)"),
         ("4", "APK Static Scanner", "apktool + Python parser (Manifest vuln, exported, hardcoded secrets)"),
         ("5", "OSINT & Footprinting", "sherlock (username), exiftool (metadata), whois, dig (DNS/SPF)"),
-        ("6", "1-Click Auto Pipeline", "Chaining otomatis: subfinder -> httpx -> nuclei + Ringkasan Bahaya"),
+        ("6", "Deep Pipeline v2 (1-Klik)", "Orkestrator audit 6-tahap: Recon -> WAF/Stealth -> Harvest/OWASP -> JS -> CORS/Nuclei/Dalfox -> Laporan"),
         ("7", "Riwayat Laporan", "Buka & baca hasil scan tersimpan di folder reports/"),
         ("8", "Tool Health & Installer", f"Detail status {len(TOOL_INSTALL_HINTS)} tools + perintah instalasi pintar sesuai OS"),
         ("H", "Deep Harvester & JS Auditor", "katana, gau, arjun, URL classifier & JS secret/route/sourcemap auditor"),
@@ -285,7 +286,7 @@ def _mask_header_value(key: str, value: str) -> str:
 def _render_session_overview_panel() -> None:
     """Tampilkan ringkasan konfigurasi SessionConfig saat ini secara terstruktur."""
     table = Table(
-        title="[bold bright_magenta]VORTEXAIO v2.0 — SESSION & COMPLIANCE MANAGER[/bold bright_magenta]",
+        title="[bold bright_magenta]VORTEXAIO PRO v2.0 — SESSION & COMPLIANCE MANAGER[/bold bright_magenta]",
         box=box.ROUNDED,
         border_style="bright_cyan",
         header_style="bold bright_cyan",
@@ -731,7 +732,7 @@ def main() -> None:
         "3": ("modules.bruteforce", "Online Brute-Force (Hydra)"),
         "4": ("modules.apk_scan", "APK Static Security Scanner"),
         "5": ("modules.osint", "OSINT & Footprinting"),
-        "6": ("modules.pipeline", "1-Click Auto Pipeline"),
+        "6": ("modules.pipeline", "Deep Pipeline v2 (1-Klik)"),
         "H": ("modules.harvester", "Deep Harvester & JS Auditor"),
         "B": ("modules.bounty_pro", "Hardened Target Audit"),
     }

@@ -552,12 +552,14 @@ def audit_js_urls(
         "secrets": all_secrets_masked,
         "sourcemaps": all_sourcemaps,
         "api_routes": all_routes,
+        "interrupted": interrupted,
     }
     full_findings: Dict[str, Any] = {
         "scanned_files": len(scanned_urls),
         "secrets": all_secrets_full,
         "sourcemaps": all_sourcemaps,
         "api_routes": all_routes,
+        "interrupted": interrupted,
     }
     full_raw_report = _build_js_raw_report(
         target_label=target_label,

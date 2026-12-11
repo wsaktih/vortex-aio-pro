@@ -111,7 +111,7 @@ def run_nuclei() -> None:
 
     mode = Prompt.ask("[bold bright_cyan]Pilih mode[/bold bright_cyan]", choices=["1", "2", "3"], default="1")
 
-    cmd = ["nuclei", "-u", target, "-nc"]
+    cmd = ["nuclei", "-u", target, "-nc", "-stats", "-si", "10"]
     if mode == "1":
         cmd.extend(["-severity", "critical,high,medium,low"])
     elif mode == "2":

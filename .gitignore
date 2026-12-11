@@ -5,3 +5,4 @@ __pycache__/
 reports/*.txt
 .DS_Store
 .vortex_session.json
+reports/

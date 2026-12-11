@@ -440,6 +440,35 @@ def _classify_cors(origin_sent: str, acao: Optional[str], acac: Optional[str]) -
     return "SAFE", f"ACAO tidak memantulkan origin uji (nilai server: {acao})."
 
 
+def audit_cors_url(
+    url: str,
+    session: Optional[SessionConfig] = None,
+    timeout: int = 10,
+) -> List[CorsFinding]:
+    """Jalankan pemeriksaan CORS non-destruktif pada satu URL tanpa interaksi terminal."""
+    active_session = session if session is not None else SESSION
+    tests = _cors_test_origins(url)
+    findings: List[CorsFinding] = []
+
+    for idx, (technique, origin_value) in enumerate(tests):
+        if idx > 0 and active_session.delay and active_session.delay > 0:
+            time.sleep(active_session.delay)
+        res = _send(url, active_session, extra_headers={"Origin": origin_value}, timeout=timeout)
+        if not res["ok"]:
+            findings.append(
+                CorsFinding(origin_value, technique, None, None, "ERROR", res["error"] or "Gagal terhubung")
+            )
+            continue
+
+        hdrs = res["headers"]
+        acao = hdrs.get("access-control-allow-origin")
+        acac = hdrs.get("access-control-allow-credentials")
+        severity, note = _classify_cors(origin_value, acao, acac)
+        findings.append(CorsFinding(origin_value, technique, acao, acac, severity, note))
+
+    return findings
+
+
 def run_cors_audit() -> None:
     """Audit CORS misconfiguration: cek refleksi Origin sembarang + Access-Control-Allow-Credentials."""
     console.print(
@@ -611,6 +640,7 @@ def menu() -> None:
 __all__ = [
     "BypassFinding",
     "CorsFinding",
+    "audit_cors_url",
     "run_403_bypass",
     "run_cors_audit",
     "menu",
