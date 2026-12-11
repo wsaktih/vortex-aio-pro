@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 
 from rich import box
 from rich.panel import Panel
@@ -929,3 +930,577 @@ def analyze_and_render(
     findings = analyze_output(tool_name, raw_output, structured_findings=structured_findings)
     plain_summary = render_human_summary(tool_name, target, findings)
     return findings, plain_summary
+
+
+# ============================================================================
+# 9. RENDERER KLASIFIKASI URL (OWASP TRIAGE) & AUDIT KEAMANAN BUNDLE JS
+# ============================================================================
+_CLASSIFIER_META: List[Tuple[str, str, str, str, str, str]] = [
+    (
+        "sqli",
+        "KRITIS",
+        "Kandidat SQLi (Parameter Query DB)",
+        "OWASP A03: Injection",
+        "candidates_sqli.txt",
+        "Verifikasi penggunaan Prepared Statements / Parameterized Query serta validasi tipe data ketat pada seluruh parameter input.",
+    ),
+    (
+        "ssrf_redirect",
+        "TINGGI",
+        "Kandidat SSRF & Open Redirect",
+        "OWASP A10: SSRF / A01",
+        "candidates_ssrf_redirect.txt",
+        "Terapkan allowlist domain/skema, blokir akses IP privat/metadata cloud (169.254.169.254), dan validasi target redirect relatif.",
+    ),
+    (
+        "lfi",
+        "TINGGI",
+        "Kandidat LFI / Path Traversal",
+        "OWASP A01: Access Control",
+        "candidates_lfi.txt",
+        "Pastikan path file divalidasi dengan canonical path (realpath), tolak karakter traversal (../), dan gunakan pemetaan ID/allowlist file.",
+    ),
+    (
+        "idor",
+        "TINGGI",
+        "Kandidat IDOR / BOLA (Pola ID)",
+        "OWASP A01: Access Control",
+        "candidates_idor.txt",
+        "Uji kontrol otorisasi tingkat objek (object-level authorization) antar akun/sesi berbeda pada setiap ID numerik maupun UUID.",
+    ),
+    (
+        "xss",
+        "SEDANG",
+        "Kandidat XSS (Reflected / DOM)",
+        "OWASP A03: Injection",
+        "candidates_xss.txt",
+        "Periksa context-aware output encoding, sanitasi HTML/DOM sink, dan penerapan header Content-Security-Policy (CSP) yang ketat.",
+    ),
+    (
+        "api_endpoints",
+        "SEDANG",
+        "Inventaris Endpoint API & Skema",
+        "OWASP API Top 10",
+        "api_endpoints.txt",
+        "Audit autentikasi token, otorisasi fungsi (BFLA), rate-limiting, serta batasi eksposur publik dokumentasi Swagger/OpenAPI/GraphQL.",
+    ),
+    (
+        "js_files",
+        "RENDAH",
+        "Bundle JavaScript & Source Map",
+        "OWASP A05: Misconfiguration",
+        "js_files.txt",
+        "Periksa bundle JS secara offline untuk kunci/token hardcoded, pastikan file .js.map tidak aktif di produksi, dan catat rute API internal.",
+    ),
+    (
+        "all_clean",
+        "INFO",
+        "Total URL Unik Bersih (Non-Statis)",
+        "Baseline Permukaan Uji",
+        "all_clean_urls.txt",
+        "Gunakan daftar URL bersih ini sebagai inventaris dasar cakupan QA setelah pembersihan duplikat dan aset statis.",
+    ),
+]
+
+_JS_SEV_NORMALIZE: Dict[str, str] = {
+    "kritis": "KRITIS",
+    "critical": "KRITIS",
+    "tinggi": "TINGGI",
+    "high": "TINGGI",
+    "sedang": "SEDANG",
+    "medium": "SEDANG",
+    "rendah": "RENDAH",
+    "low": "RENDAH",
+    "info": "INFO",
+    "informational": "INFO",
+}
+
+_CRITICAL_SECRET_HINTS = (
+    "private key",
+    "private_key",
+    "rsa",
+    "aws",
+    "akia",
+    "asia",
+    "sk_live",
+    "rk_live",
+    "ghp_",
+    "gho_",
+    "glpat",
+    "xox",
+    "slack",
+    "stripe",
+    "jwt",
+    "bearer",
+    "secret_key",
+    "database_url",
+    "postgres",
+    "mongodb",
+    "mysql",
+    "password",
+    "passwd",
+)
+
+
+def _truncate_text(value: str, max_len: int = 76) -> str:
+    """Potong teks panjang agar tabel terminal tetap rapi."""
+    text = str(value or "").strip()
+    if len(text) <= max_len:
+        return text
+    return text[: max_len - 3] + "..."
+
+
+def _normalize_severity(raw_sev: Any, default: str = "INFO") -> str:
+    """Petakan label tingkat bahaya EN/ID ke standar VortexAIO."""
+    key = str(raw_sev or "").strip().lower()
+    return _JS_SEV_NORMALIZE.get(key, default)
+
+
+def render_classifier_report(
+    target: str,
+    results: dict,
+    saved_files: Optional[dict] = None,
+) -> str:
+    """
+    Tampilkan laporan tabel Rich berbahasa Indonesia untuk hasil klasifikasi URL offline
+    dan rekomendasi triase validasi input OWASP.
+    """
+    data = results or {}
+    saved = saved_files or {}
+
+    counts = {key: len(data.get(key) or []) for key, _, _, _, _, _ in _CLASSIFIER_META}
+    js_list = data.get("js_files") or []
+    has_js_map = any(
+        str(u).split("?", 1)[0].split("#", 1)[0].lower().endswith(".js.map")
+        for u in js_list
+    )
+
+    summary_text = Text()
+    summary_text.append("Target        : ", style="bold white")
+    summary_text.append(f"{target or '-'}\n", style="bold bright_cyan")
+    summary_text.append("Inventaris    : ", style="bold white")
+    summary_text.append(f"URL Bersih: {counts['all_clean']}", style="bold bright_green")
+    summary_text.append("  |  ", style="dim white")
+    summary_text.append(f"JS/Map: {counts['js_files']}", style="bold bright_cyan")
+    summary_text.append("  |  ", style="dim white")
+    summary_text.append(f"API: {counts['api_endpoints']}\n", style="bold yellow")
+    summary_text.append("Prioritas QA  : ", style="bold white")
+    summary_text.append(f" SQLi: {counts['sqli']} ", style="bold white on red")
+    summary_text.append("  ")
+    summary_text.append(f"SSRF/Redir: {counts['ssrf_redirect']}", style="bold bright_red")
+    summary_text.append("  |  ")
+    summary_text.append(f"LFI: {counts['lfi']}", style="bold bright_red")
+    summary_text.append("  |  ")
+    summary_text.append(f"IDOR: {counts['idor']}", style="bold bright_red")
+    summary_text.append("  |  ")
+    summary_text.append(f"XSS: {counts['xss']}", style="bold yellow")
+
+    console.print()
+    console.print(
+        Panel(
+            summary_text,
+            title="[bold bright_magenta]HUMAN-READABLE URL CLASSIFIER & OWASP TRIAGE REPORT[/bold bright_magenta]",
+            border_style="bright_magenta",
+            padding=(0, 2),
+        )
+    )
+
+    table = Table(
+        box=box.ROUNDED,
+        border_style="bright_cyan",
+        header_style="bold bright_magenta",
+        show_lines=True,
+        expand=True,
+    )
+    table.add_column("Prioritas", justify="center", width=10)
+    table.add_column("Kategori OWASP & Sampel Endpoint", style="bold white", ratio=4)
+    table.add_column("Jumlah", justify="right", width=8, style="bold bright_cyan")
+    table.add_column("Rekomendasi Verifikasi Manual (Defensif / QA)", style="bright_green", ratio=5)
+
+    plain_lines = [
+        f"Target : {target}",
+        "Modul  : URL CLASSIFIER & OWASP TRIAGE",
+        (
+            f"Statistik -> Bersih: {counts['all_clean']} | JS: {counts['js_files']} | "
+            f"API: {counts['api_endpoints']} | SQLi: {counts['sqli']} | "
+            f"SSRF/Redirect: {counts['ssrf_redirect']} | LFI: {counts['lfi']} | "
+            f"IDOR: {counts['idor']} | XSS: {counts['xss']}"
+        ),
+        "",
+    ]
+
+    for key, base_priority, label, owasp_ref, default_fname, recommendation in _CLASSIFIER_META:
+        items = list(data.get(key) or [])
+        count = len(items)
+
+        priority = base_priority
+        if key == "js_files" and has_js_map and count > 0:
+            priority = "SEDANG"
+
+        if count == 0:
+            prio_badge = Text("KOSONG", style="dim white")
+        else:
+            prio_badge = Text(priority, style=SEVERITY_STYLE.get(priority, "bold white"))
+
+        cat_block = Text(f"{label}", style="bold white")
+        cat_block.append(f" ({owasp_ref})", style="dim white")
+
+        saved_path = saved.get(key) or saved.get(default_fname)
+        if saved_path:
+            cat_block.append(f"\n[file: {Path(str(saved_path)).name}]", style="dim bright_green")
+
+        if items:
+            for sample_url in items[:2]:
+                cat_block.append(f"\n↳ {_truncate_text(sample_url, 72)}", style="dim bright_cyan")
+            if count > 2:
+                cat_block.append(f"\n  (+{count - 2} URL lainnya)", style="dim white")
+
+        count_text = Text(str(count), style="bold bright_cyan" if count > 0 else "dim white")
+        table.add_row(prio_badge, cat_block, count_text, recommendation)
+
+        plain_lines.append(f"- [{priority if count else 'KOSONG'}] {label} ({owasp_ref}): {count} URL")
+        if saved_path:
+            plain_lines.append(f"  File       : {saved_path}")
+        if items:
+            plain_lines.append(f"  Sampel     : {items[0]}")
+        plain_lines.append(f"  Verifikasi : {recommendation}")
+
+    console.print(table)
+
+    if saved:
+        saved_lines = Text()
+        saved_lines.append(f"Total {len(saved)} file kategori non-kosong berhasil disimpan:\n", style="bold bright_green")
+        for key, fpath in saved.items():
+            saved_lines.append(f"• {key}: ", style="bold white")
+            saved_lines.append(f"{fpath}\n", style="bright_cyan")
+        console.print(
+            Panel(
+                saved_lines,
+                title="[bold bright_cyan]OUTPUT KLASIFIKASI OFFLINE (.TXT)[/bold bright_cyan]",
+                border_style="bright_green",
+                padding=(0, 2),
+            )
+        )
+
+    return "\n".join(plain_lines)
+
+
+def _classify_js_secret_severity(label: str, evidence: str, explicit_sev: Any = None) -> str:
+    """Tentukan tingkat bahaya KRITIS atau TINGGI untuk indikasi secret di bundle JS."""
+    if explicit_sev:
+        mapped = _normalize_severity(explicit_sev, "TINGGI")
+        if mapped in ("KRITIS", "TINGGI"):
+            return mapped
+    combined = f"{label} {evidence}".lower()
+    if any(hint in combined for hint in _CRITICAL_SECRET_HINTS):
+        return "KRITIS"
+    return "TINGGI"
+
+
+def _format_js_secret_item(item: Any, group_label: str = "") -> Finding:
+    """Konversi entri secret (dict atau string) menjadi Finding terstruktur."""
+    if isinstance(item, dict):
+        secret_type = str(
+            item.get("type")
+            or item.get("name")
+            or item.get("title")
+            or item.get("kind")
+            or group_label
+            or "Kunci / Token Hardcoded"
+        )
+        file_ref = str(item.get("file") or item.get("url") or item.get("source") or "").strip()
+        raw_val = str(item.get("value") or item.get("match") or item.get("token") or item.get("evidence") or "").strip()
+        line_no = item.get("line")
+
+        ev_parts = []
+        if file_ref:
+            loc = f"{_truncate_text(file_ref, 56)}"
+            if line_no is not None:
+                loc = f"{loc}:{line_no}"
+            ev_parts.append(loc)
+        if raw_val:
+            ev_parts.append(f"match={_truncate_text(raw_val, 36)}")
+        evidence = " | ".join(ev_parts)
+        sev = _classify_js_secret_severity(secret_type, raw_val, item.get("severity"))
+        explanation = str(
+            item.get("explanation")
+            or f"Pola sensitif ({secret_type}) terdeteksi tertanam langsung di dalam kode JavaScript sisi klien."
+        )
+        impact_next = str(
+            item.get("impact_next")
+            or item.get("remediation")
+            or "Segera rotasi/cabut kredensial terkait, pindahkan ke backend/environment server, dan audit penyalahgunaan log akses."
+        )
+        return Finding(
+            title=f"Indikasi Kebocoran Secret JS: {secret_type}",
+            severity=sev,
+            explanation=explanation,
+            impact_next=impact_next,
+            evidence=evidence,
+        )
+
+    raw_str = str(item).strip()
+    sev = _classify_js_secret_severity(group_label, raw_str)
+    return Finding(
+        title=f"Indikasi Kebocoran Secret JS: {group_label or 'Token / API Key'}",
+        severity=sev,
+        explanation="Ditemukan nilai token/kunci hardcoded di dalam bundle JavaScript yang dapat dibaca publik.",
+        impact_next="Rotasi kredensial segera, hapus secret dari kode frontend, dan terapkan pembatasan scope/API backend.",
+        evidence=_truncate_text(raw_str, 72),
+    )
+
+
+def _extract_js_audit_findings(findings: dict) -> Tuple[List[Finding], Dict[str, Any]]:
+    """Normalisasi berbagai bentuk dictionary hasil audit bundle JS menjadi List[Finding]."""
+    data = findings or {}
+    parsed: List[Finding] = []
+    meta: Dict[str, Any] = {
+        "scanned_files": data.get("scanned_files") or data.get("files_scanned") or data.get("total_js") or data.get("js_count"),
+        "secrets_count": 0,
+        "sourcemaps_count": 0,
+        "routes_count": 0,
+    }
+
+    # 1. Kebocoran Secret / Token / Key (KRITIS / TINGGI)
+    for key in ("secrets", "hardcoded_secrets", "leaked_secrets", "tokens", "keys", "credentials"):
+        block = data.get(key)
+        if not block:
+            continue
+        if isinstance(block, dict):
+            for sub_label, entries in block.items():
+                if isinstance(entries, list):
+                    for entry in entries:
+                        parsed.append(_format_js_secret_item(entry, str(sub_label)))
+                        meta["secrets_count"] += 1
+                elif entries:
+                    parsed.append(_format_js_secret_item(entries, str(sub_label)))
+                    meta["secrets_count"] += 1
+        elif isinstance(block, list):
+            for entry in block:
+                parsed.append(_format_js_secret_item(entry))
+                meta["secrets_count"] += 1
+
+    # 2. Source Map Terbuka .js.map (SEDANG)
+    for key in ("sourcemaps", "source_maps", "exposed_sourcemaps", "js_maps", "maps"):
+        block = data.get(key)
+        if not block:
+            continue
+        items = block if isinstance(block, list) else [block]
+        for entry in items:
+            if isinstance(entry, dict):
+                map_url = str(entry.get("url") or entry.get("file") or entry.get("path") or entry)
+                sev = _normalize_severity(entry.get("severity"), "SEDANG")
+                exp = str(
+                    entry.get("explanation")
+                    or "File source map (.js.map) terekspos sehingga kode asli frontend sebelum minifikasi (beserta komentar/struktur) dapat direkonstruksi."
+                )
+                imp = str(
+                    entry.get("impact_next")
+                    or "Nonaktifkan pembuatan source map pada build produksi (mis. productionSourceMap: false) dan blokir akses *.map di web server/CDN."
+                )
+            else:
+                map_url = str(entry)
+                sev = "SEDANG"
+                exp = "File source map (.js.map) dapat diakses publik dan membuka struktur kode sumber asli aplikasi frontend."
+                imp = "Matikan source map publik di pipeline build produksi atau batasi aksesnya hanya untuk server monitoring internal."
+            parsed.append(
+                Finding(
+                    title="Source Map JavaScript Terbuka (.js.map)",
+                    severity=sev,
+                    explanation=exp,
+                    impact_next=imp,
+                    evidence=_truncate_text(map_url, 72),
+                )
+            )
+            meta["sourcemaps_count"] += 1
+
+    # 3. DOM Sinks / Misconfiguration Tambahan (SEDANG)
+    for key in ("dom_sinks", "sinks", "warnings"):
+        block = data.get(key)
+        if not block or not isinstance(block, list):
+            continue
+        for entry in block:
+            if isinstance(entry, dict):
+                parsed.append(
+                    Finding(
+                        title=str(entry.get("title") or "Pola DOM Sink Berisiko di Bundle JS"),
+                        severity=_normalize_severity(entry.get("severity"), "SEDANG"),
+                        explanation=str(entry.get("explanation") or "Penggunaan sink DOM berpotensi memicu DOM-XSS jika menerima input tidak tersanitasi."),
+                        impact_next=str(entry.get("impact_next") or "Ganti innerHTML/eval dengan textContent atau sanitasi DOMPurify."),
+                        evidence=_truncate_text(str(entry.get("evidence") or entry.get("file") or ""), 72),
+                    )
+                )
+            else:
+                parsed.append(
+                    Finding(
+                        title="Pola DOM Sink / Peringatan Bundle JS",
+                        severity="SEDANG",
+                        explanation="Terdeteksi pola fungsi berisiko pada bundle JavaScript.",
+                        impact_next="Tinjau alur data menuju sink tersebut dan pastikan input sudah disanitasi.",
+                        evidence=_truncate_text(str(entry), 72),
+                    )
+                )
+
+    # 4. Inventaris Rute API (INFO)
+    collected_routes: List[str] = []
+    for key in ("api_routes", "endpoints", "api_endpoints", "routes", "discovered_endpoints", "urls"):
+        block = data.get(key)
+        if not block:
+            continue
+        if isinstance(block, list):
+            for entry in block:
+                if isinstance(entry, dict):
+                    route_val = str(entry.get("route") or entry.get("url") or entry.get("path") or entry.get("endpoint") or "")
+                    if route_val:
+                        collected_routes.append(route_val)
+                elif str(entry).strip():
+                    collected_routes.append(str(entry).strip())
+        elif isinstance(block, dict):
+            for route_k in block.keys():
+                if str(route_k).strip():
+                    collected_routes.append(str(route_k).strip())
+
+    # Deduplikasi rute API sambil menjaga urutan
+    unique_routes: List[str] = []
+    seen_routes = set()
+    for r in collected_routes:
+        if r not in seen_routes:
+            seen_routes.add(r)
+            unique_routes.append(r)
+
+    if unique_routes:
+        meta["routes_count"] = len(unique_routes)
+        preview = ", ".join(_truncate_text(r, 34) for r in unique_routes[:4])
+        more = f" (+{len(unique_routes) - 4} rute lainnya)" if len(unique_routes) > 4 else ""
+        parsed.append(
+            Finding(
+                title=f"Inventaris {len(unique_routes)} Rute API dari Bundle JS",
+                severity="INFO",
+                explanation=(
+                    "Ekstraksi statis bundle JavaScript memetakan endpoint API/backend yang dipanggil oleh aplikasi klien."
+                ),
+                impact_next=(
+                    "Pastikan seluruh rute yang terekspos di sisi klien tetap menerapkan autentikasi, "
+                    "otorisasi sisi server (BOLA/BFLA), dan rate-limiting."
+                ),
+                evidence=f"{preview}{more}",
+            )
+        )
+
+    # 5. Dukungan daftar `findings` generik atau dictionary berbasis severity
+    raw_findings_list = data.get("findings")
+    if isinstance(raw_findings_list, list):
+        for entry in raw_findings_list:
+            if isinstance(entry, Finding):
+                parsed.append(entry)
+            elif isinstance(entry, dict):
+                parsed.append(
+                    Finding(
+                        title=str(entry.get("title") or "Temuan Audit JS"),
+                        severity=_normalize_severity(entry.get("severity"), "INFO"),
+                        explanation=str(entry.get("explanation") or "-"),
+                        impact_next=str(entry.get("impact_next") or entry.get("remediation") or "-"),
+                        evidence=_truncate_text(str(entry.get("evidence") or ""), 72),
+                    )
+                )
+
+    for sev_key, norm_sev in _JS_SEV_NORMALIZE.items():
+        # Cek key persis seperti "KRITIS", "TINGGI", "critical", "high", dll.
+        for candidate_key in (sev_key, sev_key.upper(), sev_key.capitalize()):
+            block = data.get(candidate_key)
+            if isinstance(block, list):
+                for entry in block:
+                    if isinstance(entry, dict):
+                        parsed.append(
+                            Finding(
+                                title=str(entry.get("title") or f"Temuan JS ({norm_sev})"),
+                                severity=norm_sev,
+                                explanation=str(entry.get("explanation") or "-"),
+                                impact_next=str(entry.get("impact_next") or entry.get("remediation") or "-"),
+                                evidence=_truncate_text(str(entry.get("evidence") or ""), 72),
+                            )
+                        )
+                    else:
+                        parsed.append(
+                            Finding(
+                                title=f"Temuan Audit JS ({norm_sev})",
+                                severity=norm_sev,
+                                explanation=str(entry),
+                                impact_next="Tinjau temuan pada bundle JS dan terapkan perbaikan sesuai tingkat risiko.",
+                                evidence=_truncate_text(str(entry), 72),
+                            )
+                        )
+
+    if not parsed:
+        parsed.append(
+            Finding(
+                title="Tidak Ada Kebocoran Kunci atau Source Map Terbuka",
+                severity="INFO",
+                explanation="Pemeriksaan statis bundle JavaScript tidak mendeteksi pola secret hardcoded, source map terbuka, maupun rute API.",
+                impact_next="Lanjutkan verifikasi berkala pada setiap build produksi dan pertahankan kebijakan Content-Security-Policy (CSP).",
+            )
+        )
+
+    return _deduplicate_findings(parsed), meta
+
+
+def render_js_audit_report(target: str, findings: dict) -> str:
+    """
+    Tampilkan laporan pemeriksaan keamanan bundle JavaScript dalam format Rich
+    berbahasa Indonesia (KRITIS/TINGGI secret, SEDANG source map, INFO inventaris API).
+    """
+    parsed_findings, meta = _extract_js_audit_findings(findings)
+
+    counts = {sev: 0 for sev in SEVERITY_ORDER}
+    for f in parsed_findings:
+        counts[f.severity] = counts.get(f.severity, 0) + 1
+
+    header_text = Text()
+    header_text.append("Target        : ", style="bold white")
+    header_text.append(f"{target or '-'}\n", style="bold bright_cyan")
+    if meta.get("scanned_files") is not None:
+        header_text.append("Bundle JS     : ", style="bold white")
+        header_text.append(f"{meta['scanned_files']} file diperiksa  |  ", style="bright_cyan")
+        header_text.append(f"Rute API: {meta['routes_count']}\n", style="bright_green")
+    header_text.append("Ringkasan     : ", style="bold white")
+    header_text.append(f" KRITIS: {counts['KRITIS']} ", style="bold white on red")
+    header_text.append("  ")
+    header_text.append(f"TINGGI: {counts['TINGGI']}", style="bold bright_red")
+    header_text.append("  |  ")
+    header_text.append(f"SEDANG: {counts['SEDANG']}", style="bold yellow")
+    header_text.append("  |  ")
+    header_text.append(f"RENDAH: {counts['RENDAH']}", style="bold bright_cyan")
+    header_text.append("  |  ")
+    header_text.append(f"INFO: {counts['INFO']}", style="bold bright_green")
+
+    console.print()
+    console.print(
+        Panel(
+            header_text,
+            title="[bold bright_magenta]HUMAN-READABLE JS BUNDLE SECURITY AUDIT[/bold bright_magenta]",
+            border_style="bright_magenta",
+            padding=(0, 2),
+        )
+    )
+
+    table = Table(
+        box=box.ROUNDED,
+        border_style="bright_cyan",
+        header_style="bold bright_magenta",
+        show_lines=True,
+        expand=True,
+    )
+    table.add_column("Bahaya", justify="center", width=10)
+    table.add_column("Temuan & Bukti Bundle JS", style="bold white", ratio=3)
+    table.add_column("Penjelasan Risiko", style="white", ratio=4)
+    table.add_column("Rekomendasi Mitigasi Defensif", style="bright_green", ratio=4)
+
+    for f in parsed_findings:
+        sev_badge = Text(f.severity, style=SEVERITY_STYLE.get(f.severity, "bold white"))
+        title_block = Text(f.title, style="bold white")
+        if f.evidence:
+            title_block.append(f"\n↳ {f.evidence}", style="dim bright_cyan")
+        table.add_row(sev_badge, title_block, f.explanation, f.impact_next)
+
+    console.print(table)
+    return format_plain_summary("js_audit", target, parsed_findings)

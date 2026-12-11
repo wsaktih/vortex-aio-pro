@@ -385,6 +385,25 @@ class SessionConfig:
                 flags.extend(["--delay", str(int(round(self.delay * 1000)))])
             return flags
 
+        if tool == "gau":
+            if self.proxy:
+                flags.extend(["--proxy", self.proxy])
+            gau_threads = max(1, min(int(self.threads), 10))
+            flags.extend(["--threads", str(gau_threads)])
+            return flags
+
+        if tool == "arjun":
+            if headers:
+                joined = "\\n".join(f"{k}: {v}" for k, v in headers.items())
+                flags.extend(["--headers", joined])
+            arjun_threads = max(1, min(int(self.threads), 10))
+            flags.extend(["-t", str(arjun_threads)])
+            if self.delay and self.delay > 0:
+                flags.extend(["-d", str(self.delay)])
+            if self.rate_limit is not None:
+                flags.extend(["--rate-limit", str(self.rate_limit)])
+            return flags
+
         return flags
 
     def get_http_kwargs(self, timeout: int = 10) -> Dict[str, Any]:

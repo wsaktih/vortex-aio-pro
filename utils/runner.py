@@ -28,7 +28,9 @@ REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 EXTRA_BIN_DIRS = [
     Path.home() / "go" / "bin",
     Path.home() / ".local" / "bin",
+    Path(sys.executable).parent,
     Path(sys.executable).resolve().parent,
+    BASE_DIR / ".venv" / "bin",
     Path("/usr/local/bin"),
     Path("/usr/sbin"),
     Path("/sbin"),
@@ -386,6 +388,7 @@ def run_command(
     auto_save: bool = False,
     spinner_text: Optional[str] = None,
     timeout: Optional[int] = None,
+    extra_env: Optional[Dict[str, str]] = None,
 ) -> CommandResult:
     """
     Eksekutor utama lintas-platform dengan penanganan Ctrl+C bersih.
@@ -406,6 +409,8 @@ def run_command(
     extra_paths = os.pathsep.join(str(p) for p in EXTRA_BIN_DIRS if p.exists())
     if extra_paths:
         proc_env["PATH"] = f"{extra_paths}{os.pathsep}{proc_env.get('PATH', '')}"
+    if extra_env:
+        proc_env.update(extra_env)
 
     cmd_preview = " ".join(resolved_cmd)
     console.print(

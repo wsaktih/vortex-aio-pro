@@ -1,0 +1,3 @@
+https://ginandjuice.shop/.well-known/ai-plugin.json
+https://ginandjuice.shop/.well-known/assetlinks.json
+https://ginandjuice.shop/.well-known/gpc.json

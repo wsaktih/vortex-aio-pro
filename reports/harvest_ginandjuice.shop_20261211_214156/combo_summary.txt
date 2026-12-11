@@ -1,0 +1,54 @@
+Domain Target          : ginandjuice.shop
+Direktori Output       : /home/freenpure/vortex-aio-pro/reports/harvest_ginandjuice.shop_20261211_214156
+URL Katana (Mentah)    : 53
+URL GAU (Mentah)       : 184
+URL Dilewati (Scope)   : 1
+URL Unik Bersih        : 108
+Endpoint API           : 3
+File JS Unik Ditemukan : 13 (Diaudit: 10/25)
+Indikasi Secret JS     : 0
+Source Map Terdeteksi  : 1
+Rute API dari JS       : 0
+File Klasifikasi       : 6 file (.txt)
+
+Target : ginandjuice.shop
+Modul  : URL CLASSIFIER & OWASP TRIAGE
+Statistik -> Bersih: 108 | JS: 13 | API: 3 | SQLi: 8 | SSRF/Redirect: 0 | LFI: 0 | IDOR: 37 | XSS: 5
+
+- [KRITIS] Kandidat SQLi (Parameter Query DB) (OWASP A03: Injection): 8 URL
+  File       : /home/freenpure/vortex-aio-pro/reports/harvest_ginandjuice.shop_20261211_214156/candidates_sqli.txt
+  Sampel     : https://ginandjuice.shop/blog/?search=test
+  Verifikasi : Verifikasi penggunaan Prepared Statements / Parameterized Query serta validasi tipe data ketat pada seluruh parameter input.
+- [KOSONG] Kandidat SSRF & Open Redirect (OWASP A10: SSRF / A01): 0 URL
+  Verifikasi : Terapkan allowlist domain/skema, blokir akses IP privat/metadata cloud (169.254.169.254), dan validasi target redirect relatif.
+- [KOSONG] Kandidat LFI / Path Traversal (OWASP A01: Access Control): 0 URL
+  Verifikasi : Pastikan path file divalidasi dengan canonical path (realpath), tolak karakter traversal (../), dan gunakan pemetaan ID/allowlist file.
+- [TINGGI] Kandidat IDOR / BOLA (Pola ID) (OWASP A01: Access Control): 37 URL
+  File       : /home/freenpure/vortex-aio-pro/reports/harvest_ginandjuice.shop_20261211_214156/candidates_idor.txt
+  Sampel     : https://ginandjuice.shop/blog/post?postId=3
+  Verifikasi : Uji kontrol otorisasi tingkat objek (object-level authorization) antar akun/sesi berbeda pada setiap ID numerik maupun UUID.
+- [SEDANG] Kandidat XSS (Reflected / DOM) (OWASP A03: Injection): 5 URL
+  File       : /home/freenpure/vortex-aio-pro/reports/harvest_ginandjuice.shop_20261211_214156/candidates_xss.txt
+  Sampel     : https://ginandjuice.shop/?ref=blog.projectdiscovery.io
+  Verifikasi : Periksa context-aware output encoding, sanitasi HTML/DOM sink, dan penerapan header Content-Security-Policy (CSP) yang ketat.
+- [SEDANG] Inventaris Endpoint API & Skema (OWASP API Top 10): 3 URL
+  File       : /home/freenpure/vortex-aio-pro/reports/harvest_ginandjuice.shop_20261211_214156/api_endpoints.txt
+  Sampel     : https://ginandjuice.shop/.well-known/ai-plugin.json
+  Verifikasi : Audit autentikasi token, otorisasi fungsi (BFLA), rate-limiting, serta batasi eksposur publik dokumentasi Swagger/OpenAPI/GraphQL.
+- [RENDAH] Bundle JavaScript & Source Map (OWASP A05: Misconfiguration): 13 URL
+  File       : /home/freenpure/vortex-aio-pro/reports/harvest_ginandjuice.shop_20261211_214156/js_files.txt
+  Sampel     : https://ginandjuice.shop/resources/js/react.development.js
+  Verifikasi : Periksa bundle JS secara offline untuk kunci/token hardcoded, pastikan file .js.map tidak aktif di produksi, dan catat rute API internal.
+- [INFO] Total URL Unik Bersih (Non-Statis) (Baseline Permukaan Uji): 108 URL
+  File       : /home/freenpure/vortex-aio-pro/reports/harvest_ginandjuice.shop_20261211_214156/all_clean_urls.txt
+  Sampel     : https://ginandjuice.shop
+  Verifikasi : Gunakan daftar URL bersih ini sebagai inventaris dasar cakupan QA setelah pembersihan duplikat dan aset statis.
+
+Target : ginandjuice.shop
+Modul  : JS_AUDIT
+Statistik -> KRITIS: 0 | TINGGI: 0 | SEDANG: 1 | RENDAH: 0 | INFO: 0
+
+1. [SEDANG] Source Map JavaScript Terbuka (.js.map)
+   Bukti      : https://ginandjuice.shop/resources/js/angular.min.js.map
+   Penjelasan : File source map (.js.map) terekspos sehingga kode asli frontend sebelum minifikasi (beserta komentar/struktur) dapat direkonstruksi.
+   Dampak/Next: Nonaktifkan pembuatan source map pada build produksi (mis. productionSourceMap: false) dan blokir akses *.map di web server/CDN.

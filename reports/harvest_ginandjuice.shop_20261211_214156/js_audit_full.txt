@@ -1,0 +1,23 @@
+Target Audit JS      : ginandjuice.shop
+Mode Compliance      : Mode: STEALTH (RL:10, T:5, D:0.5s) | Headers: 0 | Proxy: OFF | Scope: In(1)/Out(0)
+File JS Diperiksa    : 10
+Dilewati Out-of-Scope: 0
+Status               : Selesai
+
+[ 1. INDIKASI KEBOCORAN SECRET / KONFIGURASI (UNMASKED) ]
+------------------------------------------------------------------------
+(Tidak ada kebocoran secret yang terdeteksi)
+
+[ 2. SOURCE MAP TERDETEKSI (.JS.MAP) ]
+------------------------------------------------------------------------
+1. https://ginandjuice.shop/resources/js/angular.min.js.map
+
+[ 3. INVENTARIS RUTE API / ENDPOINT INTERNAL ]
+------------------------------------------------------------------------
+(Tidak ada rute API internal diekstrak)
+
+[ 4. CATATAN ERROR PENGAMBILAN FILE JS ]
+------------------------------------------------------------------------
+- https://ginandjuice.shop/resources/js/Node.js -> HTTP 404
+- https://ginandjuice.shop/resources/js/ChangeEventPlugin.js -> HTTP 404
+- https://ginandjuice.shop/resources/js/ReactElement.js -> HTTP 404

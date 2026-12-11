@@ -1,0 +1,8 @@
+https://ginandjuice.shop/blog/?search=test
+https://ginandjuice.shop/catalog/filter?category=Accessories
+https://ginandjuice.shop/catalog/filter?category=Accompaniments
+https://ginandjuice.shop/catalog/filter?category=Books
+https://ginandjuice.shop/catalog/filter?category=Gin
+https://ginandjuice.shop/catalog/filter?category=Juice
+https://ginandjuice.shop/catalog?category=
+https://ginandjuice.shop/catalog?category=Accessories
