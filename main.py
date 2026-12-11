@@ -196,6 +196,7 @@ def render_main_menu() -> None:
         ("7", "Riwayat Laporan", "Buka & baca hasil scan tersimpan di folder reports/"),
         ("8", "Tool Health & Installer", f"Detail status {len(TOOL_INSTALL_HINTS)} tools + perintah instalasi pintar sesuai OS"),
         ("H", "Deep Harvester & JS Auditor", "katana, gau, arjun, URL classifier & JS secret/route/sourcemap auditor"),
+        ("B", "Hardened Target Audit", "Access-Control (403/401 Bypass) & CORS Checker"),
         ("S", "Session, Auth, Proxy & Scope", "Mode Stealth/Paranoid, Cookie/Bearer/BugBounty Header, Proxy Burp/Caido, Scope & WAF"),
         ("0", "Keluar", "Tutup VortexAIO Pro dengan aman"),
     ]
@@ -205,6 +206,8 @@ def render_main_menu() -> None:
             style = "bold bright_yellow"
         elif num == "H":
             style = "bold bright_green"
+        elif num == "B":
+            style = "bold bright_magenta"
         elif num == "S":
             style = "bold bright_cyan"
         elif num == "0":
@@ -730,6 +733,7 @@ def main() -> None:
         "5": ("modules.osint", "OSINT & Footprinting"),
         "6": ("modules.pipeline", "1-Click Auto Pipeline"),
         "H": ("modules.harvester", "Deep Harvester & JS Auditor"),
+        "B": ("modules.bounty_pro", "Hardened Target Audit"),
     }
 
     while True:
@@ -742,7 +746,7 @@ def main() -> None:
 
             choice = Prompt.ask(
                 "\n[bold bright_magenta]VortexAIO[/bold bright_magenta] [bold bright_cyan]>[/bold bright_cyan] Pilih menu",
-                choices=["0", "1", "2", "3", "4", "5", "6", "7", "8", "H", "S"],
+                choices=["0", "1", "2", "3", "4", "5", "6", "7", "8", "H", "B", "S"],
                 case_sensitive=False,
                 default="1",
             ).strip().upper()

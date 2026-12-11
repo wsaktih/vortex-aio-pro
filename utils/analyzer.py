@@ -495,6 +495,95 @@ def parse_ffuf(raw_output: str) -> List[Finding]:
 
 
 # ============================================================================
+# 4B. PARSER DALFOX (XSS Scanner - Reflected / DOM / Blind)
+# ============================================================================
+DALFOX_PARAM_RE = re.compile(r"param(?:eter)?s?[:=]\s*([A-Za-z0-9_\-\[\]]+)", re.IGNORECASE)
+DALFOX_URL_RE = re.compile(r"https?://\S+")
+DALFOX_BLIND_HIT_RE = re.compile(r"(triggered|fired|callback\s*received|blind.*hit)", re.IGNORECASE)
+DALFOX_DOM_RE = re.compile(r"\[dom\]|mining-dom|dom[\s-]?based", re.IGNORECASE)
+
+
+def parse_dalfox(raw_output: str) -> List[Finding]:
+    clean = strip_ansi(raw_output)
+    findings: List[Finding] = []
+
+    confirmed_lines = [
+        ln.strip()
+        for ln in clean.splitlines()
+        if re.match(r"^\s*\[(POC|V)\]", ln, re.IGNORECASE)
+    ]
+
+    for line in confirmed_lines:
+        param_match = DALFOX_PARAM_RE.search(line)
+        param_str = param_match.group(1) if param_match else "tidak diketahui"
+        is_blind_hit = bool(DALFOX_BLIND_HIT_RE.search(line))
+        is_dom = bool(DALFOX_DOM_RE.search(line))
+
+        if is_blind_hit:
+            findings.append(
+                Finding(
+                    title="Blind XSS Terkonfirmasi (Callback Diterima)",
+                    severity="KRITIS",
+                    explanation=(
+                        "Payload Blind XSS berhasil dieksekusi di sisi lain (mis. dashboard admin/backoffice "
+                        "yang membuka data berisi payload) dan callback diterima dari luar konteks pengujian langsung."
+                    ),
+                    impact_next=(
+                        "Dampak tinggi karena tereksekusi di luar sesi penguji (berpotensi session hijack akun admin). "
+                        "Segera dokumentasikan bukti callback (IP, User-Agent, cookie) untuk laporan."
+                    ),
+                    evidence=_truncate_text(line, 120),
+                )
+            )
+            continue
+
+        if is_dom:
+            title = f"DOM-based XSS Terkonfirmasi pada Parameter '{param_str}'"
+            explanation = (
+                f"Dalfox memverifikasi payload tereksekusi melalui DOM sink pada parameter '{param_str}'."
+            )
+            impact_next = (
+                "Periksa sink DOM (innerHTML/eval/document.write) yang menerima input ini, lalu sanitasi "
+                "dengan DOMPurify atau ganti ke textContent."
+            )
+        else:
+            title = f"XSS Terkonfirmasi pada Parameter '{param_str}'" if param_match else "XSS Terkonfirmasi (Dalfox POC)"
+            explanation = (
+                f"Dalfox memverifikasi payload JavaScript berhasil tereksekusi (reflected) pada parameter '{param_str}'."
+            )
+            impact_next = (
+                "Verifikasi PoC di browser, dokumentasikan screenshot alert/console, lalu laporkan sebagai "
+                "Reflected XSS beserta payload lengkapnya."
+            )
+
+        findings.append(
+            Finding(
+                title=title,
+                severity="TINGGI",
+                explanation=explanation,
+                impact_next=impact_next,
+                evidence=_truncate_text(line, 120),
+            )
+        )
+
+    if re.search(r"no\s+(vulnerable|parameter).*(found|detected)", clean, re.IGNORECASE) or not findings:
+        if not any(f.severity in ("KRITIS", "TINGGI") for f in findings):
+            findings.append(
+                Finding(
+                    title="Tidak Ada XSS Terkonfirmasi oleh Dalfox",
+                    severity="INFO",
+                    explanation="Dalfox tidak menemukan payload yang berhasil tereksekusi pada parameter yang diuji.",
+                    impact_next=(
+                        "Coba mode Deep Mining (--mining-dom --mining-dict) untuk menemukan parameter tersembunyi, "
+                        "atau uji manual pada field yang merender input (nama, komentar, header)."
+                    ),
+                )
+            )
+
+    return _deduplicate_findings(findings)
+
+
+# ============================================================================
 # 5. PARSER RECON (Subfinder & HTTPX)
 # ============================================================================
 INTERESTING_SUBS_RE = re.compile(
@@ -811,6 +900,8 @@ def analyze_output(
         return parse_sqlmap(raw_output)
     if t == "ffuf":
         return parse_ffuf(raw_output)
+    if t == "dalfox":
+        return parse_dalfox(raw_output)
     if t in ("subfinder", "httpx"):
         return parse_recon(raw_output, tool=t)
     if t == "hydra":
