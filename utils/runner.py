@@ -6,6 +6,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -27,10 +28,13 @@ REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 EXTRA_BIN_DIRS = [
     Path.home() / "go" / "bin",
     Path.home() / ".local" / "bin",
+    Path(sys.executable).resolve().parent,
     Path("/usr/local/bin"),
     Path("/usr/sbin"),
     Path("/sbin"),
 ]
+if os.environ.get("PREFIX"):
+    EXTRA_BIN_DIRS.insert(2, Path(os.environ["PREFIX"]) / "bin")
 
 # Daftar tool resmi VortexAIO Pro + perintah instalasi pintar per OS
 TOOL_INSTALL_HINTS: Dict[str, Dict[str, str]] = {
@@ -93,6 +97,31 @@ TOOL_INSTALL_HINTS: Dict[str, Dict[str, str]] = {
         "kali": "sudo apt install -y dnsutils",
         "termux": "pkg install -y dnsutils",
         "desc": "DNS record lookup (A, MX, TXT, SPF, DMARC)",
+    },
+    "katana": {
+        "kali": "CGO_ENABLED=1 go install github.com/projectdiscovery/katana/cmd/katana@latest",
+        "termux": "pkg install -y golang clang && CGO_ENABLED=1 go install github.com/projectdiscovery/katana/cmd/katana@latest",
+        "desc": "Next-gen web crawler & JS endpoint discovery",
+    },
+    "gau": {
+        "kali": "go install github.com/lc/gau/v2/cmd/gau@latest",
+        "termux": "pkg install -y golang && go install github.com/lc/gau/v2/cmd/gau@latest",
+        "desc": "Pengumpul arsip URL historis (Wayback, CommonCrawl, OTX)",
+    },
+    "dalfox": {
+        "kali": "go install github.com/hahwul/dalfox/v2@latest",
+        "termux": "pkg install -y golang && go install github.com/hahwul/dalfox/v2@latest",
+        "desc": "Pemindai parameter & analisis celah XSS terotomasi",
+    },
+    "arjun": {
+        "kali": "sudo apt install -y arjun  # atau: pipx install arjun",
+        "termux": "pip install arjun",
+        "desc": "Penemuan parameter HTTP tersembunyi (GET/POST/JSON)",
+    },
+    "wafw00f": {
+        "kali": "sudo apt install -y wafw00f  # atau: pipx install wafw00f",
+        "termux": "pip install wafw00f",
+        "desc": "Fingerprinting aktif produk Web Application Firewall",
     },
 }
 
@@ -464,3 +493,26 @@ def run_command(
         duration=duration,
         report_path=report_path,
     )
+
+
+__all__ = [
+    "BASE_DIR",
+    "CommandResult",
+    "ENV",
+    "EXTRA_BIN_DIRS",
+    "EnvInfo",
+    "REPORTS_DIR",
+    "TOOL_INSTALL_HINTS",
+    "check_tool",
+    "console",
+    "detect_environment",
+    "find_wordlist",
+    "get_all_tools_status",
+    "get_default_dir_wordlist",
+    "get_default_password_wordlist",
+    "get_tool_binary",
+    "require_tool",
+    "run_command",
+    "sanitize_filename",
+    "save_report",
+]

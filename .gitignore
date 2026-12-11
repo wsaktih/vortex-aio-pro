@@ -4,3 +4,4 @@ __pycache__/
 *.pyo
 reports/*.txt
 .DS_Store
+.vortex_session.json

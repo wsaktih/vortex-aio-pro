@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import re
+import tempfile
 from pathlib import Path
+from typing import Optional
 
 from rich import box
 from rich.panel import Panel
@@ -9,6 +11,7 @@ from rich.prompt import Confirm, Prompt
 from rich.table import Table
 
 from utils.analyzer import analyze_and_render
+from utils.config import SESSION
 from utils.runner import ENV, console, require_tool, run_command, save_report
 
 
@@ -66,11 +69,14 @@ def run_httpx() -> None:
         _pause()
         return
 
+    console.print(f"\n[dim]Profil Sesi Aktif: [bold bright_cyan]{SESSION.summary()}[/bold bright_cyan][/dim]")
     console.print("\n[bold white]Mode Target HTTPX:[/bold white]")
     console.print("  [bold bright_cyan][1][/bold bright_cyan] Single Domain / URL (contoh: https://example.com)")
     console.print("  [bold bright_cyan][2][/bold bright_cyan] File List Subdomain (.txt)")
 
     mode = Prompt.ask("[bold bright_cyan]Pilih mode[/bold bright_cyan]", choices=["1", "2"], default="1")
+    session_flags = SESSION.build_tool_flags("httpx")
+    temp_scope_file: Optional[Path] = None
 
     if mode == "1":
         target = Prompt.ask("[bold bright_cyan]Masukkan Domain atau URL[/bold bright_cyan]").strip()
@@ -78,7 +84,24 @@ def run_httpx() -> None:
             console.print("[bold red]Target tidak boleh kosong.[/bold red]")
             _pause()
             return
-        cmd = ["httpx", "-u", target, "-sc", "-title", "-tech-detect", "-nc", "-silent"]
+
+        allowed, reason = SESSION.is_in_scope(target)
+        if not allowed:
+            console.print(
+                Panel(
+                    f"[bold red]{reason}[/bold red]\n"
+                    "[dim]Sesuaikan daftar In-Scope / Out-of-Scope melalui Menu [S] di menu utama.[/dim]",
+                    title="[bold red]SCOPE GUARD — TARGET DIBLOKIR[/bold red]",
+                    border_style="red",
+                )
+            )
+            _pause()
+            return
+
+        if SESSION.in_scope or SESSION.out_of_scope:
+            console.print(f"[dim bright_green][✓] Scope Check: {reason}[/dim bright_green]")
+
+        cmd = ["httpx", "-u", target, "-sc", "-title", "-tech-detect", "-nc", "-silent", *session_flags]
         target_label = target
     else:
         list_path = Prompt.ask("[bold bright_cyan]Masukkan path file list subdomain[/bold bright_cyan]").strip()
@@ -87,16 +110,67 @@ def run_httpx() -> None:
             console.print(f"[bold red]File tidak ditemukan: {p}[/bold red]")
             _pause()
             return
-        cmd = ["httpx", "-l", str(p), "-sc", "-title", "-tech-detect", "-nc", "-silent"]
+
+        raw_lines = [
+            ln.strip()
+            for ln in p.read_text(encoding="utf-8", errors="replace").splitlines()
+            if ln.strip() and not ln.strip().startswith("#")
+        ]
+        allowed_targets = []
+        skipped_count = 0
+        for line in raw_lines:
+            ok, _ = SESSION.is_in_scope(line)
+            if ok:
+                allowed_targets.append(line)
+            else:
+                skipped_count += 1
+
+        if not allowed_targets:
+            console.print(
+                Panel(
+                    f"[bold red]Seluruh target ({len(raw_lines)}) di file {p.name} diblokir oleh Scope Guard atau file kosong.[/bold red]\n"
+                    "[dim]Sesuaikan daftar In-Scope / Out-of-Scope melalui Menu [S] di menu utama.[/dim]",
+                    title="[bold red]SCOPE GUARD — TARGET DIBLOKIR[/bold red]",
+                    border_style="red",
+                )
+            )
+            _pause()
+            return
+
+        if skipped_count > 0:
+            console.print(
+                f"[bold yellow][SCOPE GUARD][/bold yellow] Melewati {skipped_count} target di luar scope dari file {p.name}."
+            )
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                suffix=".txt",
+                prefix="vortex_scope_",
+                delete=False,
+                encoding="utf-8",
+            ) as tmp:
+                tmp.write("\n".join(allowed_targets) + "\n")
+                temp_scope_file = Path(tmp.name)
+            list_arg = str(temp_scope_file)
+        else:
+            list_arg = str(p)
+
+        cmd = ["httpx", "-l", list_arg, "-sc", "-title", "-tech-detect", "-nc", "-silent", *session_flags]
         target_label = p.name
 
-    res = run_command(
-        cmd,
-        tool_name="httpx",
-        target=target_label,
-        stream=True,
-        auto_save=False,
-    )
+    try:
+        res = run_command(
+            cmd,
+            tool_name="httpx",
+            target=target_label,
+            stream=True,
+            auto_save=False,
+        )
+    finally:
+        if temp_scope_file and temp_scope_file.exists():
+            try:
+                temp_scope_file.unlink()
+            except OSError:
+                pass
 
     if res.stdout.strip():
         _, summary_text = analyze_and_render("httpx", target_label, res.stdout)
@@ -187,7 +261,7 @@ def menu() -> None:
         table.add_row("3", "Nmap Scanner", "Scan port, service, & NSE vuln (otomatis adaptif Root/Non-Root)")
         table.add_row("0", "Kembali", "Kembali ke menu utama VortexAIO Pro")
 
-        console.print(Panel(table, border_style="bright_magenta", padding=(0, 1)))
+        console.print(Panel(table, subtitle=f"[dim]{SESSION.summary()}[/dim]", border_style="bright_magenta", padding=(0, 1)))
 
         choice = Prompt.ask(
             "[bold bright_cyan]Pilih sub-menu Recon[/bold bright_cyan]",
