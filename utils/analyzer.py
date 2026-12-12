@@ -668,7 +668,7 @@ def parse_hydra(raw_output: str) -> List[Finding]:
 
     # Format Hydra: [22][ssh] host: 192.168.1.10   login: admin   password: password123
     cred_pattern = re.compile(
-        r"\[(\d+)\]\[([^\]]+)\]\s+host:\s+(\S+)\s+login:\s+(\S+)\s+password:\s+(.+)",
+        r"\[(\d+)\]\[([^\]]+)\]\s+host:\s+(\S+)\s+(?:.*?\s+)?login:\s+(\S+)\s+password:\s+(.+)",
         re.IGNORECASE,
     )
 
